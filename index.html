@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wheeley - Roda Pemilih Acak (Bermusik)</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Canvas Confetti untuk efek menang -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght=400;600;700;800&display=swap" rel="stylesheet">
+    <style>body { font-family: 'Plus Jakarta Sans', sans-serif; }</style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 flex items-center justify-center">
+
+    <div class="max-w-4xl w-full grid grid-cols-1 md:grid-cols-2 gap-8 bg-slate-900 border border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl relative overflow-hidden">
+        
+        <!-- BAGIAN KIRI: VISUAL RODA BERPUTAR -->
+        <div class="flex flex-col items-center justify-center gap-6 relative">
+            <div class="text-center">
+                <h1 class="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-500">🔮 WHEELEY</h1>
+                <p class="text-xs text-slate-400 mt-1">Solusi instan penentu keputusan acakmu</p>
+            </div>
+
+            <!-- Container Roda dengan Jarum Penunjuk -->
+            <div class="relative w-72 h-72 md:w-80 md:h-80 flex items-center justify-center bg-slate-950 rounded-full border-4 border-slate-800 shadow-2xl">
+                <!-- Jarum Penunjuk (Panah Atas) -->
+                <div class="absolute -top-2 z-10 w-0 h-0 border-l-[15px] border-l-transparent border-r-[15px] border-r-transparent border-t-[25px] border-t-red-500 drop-shadow-md"></div>
+                
+                <!-- Canvas Tempat Roda Digambar -->
+                <canvas id="wheelCanvas" width="320" height="320" class="w-full h-full transition-transform duration-100 ease-out"></canvas>
+                
+                <!-- Tombol SPIN Tengah -->
+                <button id="spinBtn" class="absolute w-14 h-14 bg-slate-100 hover:bg-white text-slate-900 font-extrabold text-sm rounded-full shadow-xl flex items-center justify-center border-4 border-slate-900 cursor-pointer active:scale-95 transition-all z-10 uppercase tracking-wider">
+                    Spin
+                </button>
+            </div>
+
+            <!-- Tempat Pengumuman Hasil Terpilih -->
+            <div id="resultText" class="text-xl font-black text-amber-400 text-center min-h-[32px] animate-bounce hidden">
+                🎉 Hasil: -
+            </div>
+        </div>
+
+        <!-- BAGIAN KANAN: INPUT & DAFTAR PILIHAN -->
+        <div class="flex flex-col gap-4 border-t md:border-t-0 md:border-l border-slate-800 pt-6 md:pt-0 md:pl-8 justify-between">
+            <div class="flex flex-col gap-4">
+                <div>
+                    <h2 class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2">✍️ Tambah Pilihan Baru</h2>
+                    <div class="flex gap-2">
+                        <input type="text" id="optionInput" placeholder="Contoh: Ayam Geprek, Bakso, Seblak" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500">
+                        <button id="addOptionBtn" class="bg-amber-600 hover:bg-amber-500 font-bold px-4 py-2.5 rounded-xl text-xs text-white transition-all cursor-pointer">Tambah</button>
+                    </div>
+                </div>
+
+                <div>
+                    <h2 class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2">📋 Daftar Pilihan Saat Ini</h2>
+                    <div id="optionsList" class="flex flex-col gap-2 max-h-56 overflow-y-auto pr-1">
+                        <!-- List pilihan akan muncul di sini via JavaScript -->
+                    </div>
+                </div>
+            </div>
+
+            <button id="clearAllBtn" class="w-full text-xs bg-slate-950 hover:bg-red-950/20 text-slate-500 hover:text-red-400 border border-slate-800 font-semibold py-2 rounded-xl transition-all cursor-pointer mt-4">
+                Hapus Semua Pilihan
+            </button>
+        </div>
+
+    </div>
+
+    <!-- Efek Suara Saat Pilihan Terpilih -->
+    <audio id="winSound" src="https://assets.mixkit.co/active_storage/sfx/2017/2017-84.wav" preload="auto"></audio>
+
+    <!-- Sistem Logika Roda Berputar -->
+    <script>
+        // Ambil data dari LocalStorage atau pakai default jika kosong
+        let options = JSON.parse(localStorage.getItem('wheeley_options')) || ["Ayam Geprek", "Nasi Goreng", "Bakso", "Mie Ayam", "Sate Padang"];
+
+        const canvas = document.getElementById("wheelCanvas");
+        const ctx = canvas.getContext("2d");
+        const spinBtn = document.getElementById("spinBtn");
+        const resultText = document.getElementById("resultText");
+
+        // Daftar warna estetik untuk segmen roda
+        const colors = ["#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ec4899", "#ef4444", "#06b6d4", "#f43f5e"];
+
+        let currentAngle = 0;
+        let isSpinning = false;
+
+        // 1. Fungsi Menggambar Roda di Canvas
+        function drawWheel() {
+            const numSegments = options.length;
+            const anglePerSegment = (2 * Math.PI) / numSegments;
+            const radius = canvas.width / 2;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (numSegments === 0) {
+                ctx.fillStyle = "#475569";
+                ctx.beginPath();
+                ctx.arc(radius, radius, radius - 10, 0, 2 * Math.PI);
+                ctx.fill();
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 14px 'Plus Jakarta Sans'";
+                ctx.textAlign = "center";
+                ctx.fillText("Daftar Pilihan Kosong", radius, radius);
+                return;
+            }
+
+            options.forEach((opt, i) => {
+                const startAngle = i * anglePerSegment + currentAngle;
+                const endAngle = startAngle + anglePerSegment;
+
+                // Gambar kepingan/segmen roda
+                ctx.fillStyle = colors[i % colors.length];
+                ctx.beginPath();
+                ctx.moveTo(radius, radius);
+                ctx.arc(radius, radius, radius - 5, startAngle, endAngle);
+                ctx.lineTo(radius, radius);
+                ctx.fill();
+
+                // Gambar teks pilihan di dalam segmen
+                ctx.save();
+                ctx.translate(radius, radius);
+                ctx.rotate(startAngle + anglePerSegment / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 12px 'Plus Jakarta Sans'";
+                
+                // Potong teks jika terlalu panjang
+                const truncatedText = opt.length > 12 ? opt.substring(0, 11) + "..." : opt;
+                ctx.fillText(truncatedText, radius - 25, 5);
+                ctx.restore();
+            });
+        }
+
+        // 2. Logika Utama Putaran Roda (Spinning)
+        spinBtn.addEventListener("click", () => {
+            if (isSpinning || options.length === 0) return;
+
+            isSpinning = true;
+            resultText.classList.add("hidden");
+            spinBtn.disabled = true;
+
+            const extraDegrees = Math.random() * 360 + 1440; // Putar minimal 4 putaran penuh + sudut acak
+            const targetAngle = currentAngle + (extraDegrees * Math.PI) / 180;
+            
+            let startTimestamp = null;
+            const duration = 4000; // Durasi putaran berputar lama (4 detik)
+
+            function animate(timestamp) {
+                if (!startTimestamp) startTimestamp = timestamp;
+                const elapsed = timestamp - startTimestamp;
+                const progress = Math.min(elapsed / duration, 1);
+
+                // Rumus Easing Out agar roda melambat perlahan di akhir putaran
+                const easeOutQuad = 1 - (1 - progress) * (1 - progress);
+                currentAngle = currentAngle + (targetAngle - currentAngle) * (easeOutQuad - progress * 0.01);
+
+                drawWheel();
+
+                if (progress < 1) {
+                    requestAnimationFrame(animate);
+                } else {
+                    // Berhenti berputar dan hitung pemenangnya
+                    isSpinning = false;
+                    spinBtn.disabled = false;
+
+                    // Hitung indeks mana yang pas berada di bawah jarum (posisi atas / 270 derajat)
+                    const anglePerSegment = (2 * Math.PI) / options.length;
+                    const normalizedAngle = (2 * Math.PI - (currentAngle % (2 * Math.PI))) % (2 * Math.PI);
+                    const winningIndex = Math.floor((normalizedAngle + Math.PI / 2) / anglePerSegment) % options.length;
+
+                    // Efek Ledakan Konfeti Pesta 🎉
+                    confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+
+                    // 🔊 Bunyikan musik trompet kemenangan
+                    const sound = document.getElementById("winSound");
+                    sound.currentTime = 0;
+                    sound.play().catch(e => console.log("Menunggu interaksi pengguna untuk audio"));
+
+                    // Tampilkan teks hasil
+                    resultText.textContent = `🎉 Hasil: ${options[winningIndex]}`;
+                    resultText.classList.remove("hidden");
+                }
+            }
+
+            requestAnimationFrame(animate);
+        });
+
+        // 3. Manajemen Update Interface UI Samping (Daftar Pilihan)
+        function updateOptionsUI() {
+            localStorage.setItem('wheeley_options', JSON.stringify(options));
+            const listEl = document.getElementById("optionsList");
+            listEl.innerHTML = "";
+
+            if (options.length === 0) {
+                listEl.innerHTML = `<p class="text-xs text-slate-600 py-4 text-center">Belum ada pilihan dimasukkan.</p>`;
+            } else {
+                options.forEach((opt, index) => {
+                    listEl.innerHTML += `
+                        <div class="flex justify-between items-center bg-black/40 border border-slate-800 p-2.5 rounded-xl text-xs">
+                            <span class="font-medium text-slate-300 truncate max-w-[200px]">${opt}</span>
+                            <button onclick="removeOption(${index})" class="text-slate-500 hover:text-red-400 font-bold px-1 cursor-pointer transition-colors">✕</button>
+                        </div>
+                    `;
+                });
+            }
+            drawWheel();
+        }
+
+        // 4. Aksi Tambah Pilihan Baru
+        document.getElementById("addOptionBtn").addEventListener("click", addNewOption);
+        document.getElementById("optionInput").addEventListener("keypress", (e) => {
+            if (e.key === 'Enter') addNewOption();
+        });
+
+        function addNewOption() {
+            const input = document.getElementById("optionInput");
+            const val = input.value.trim();
+            if (!val) return;
+
+            options.push(val);
+            input.value = "";
+            updateOptionsUI();
+        }
+
+        // 5. Aksi Hapus Pilihan Satu per Satu
+        window.removeOption = function(index) {
+            options.splice(index, 1);
+            updateOptionsUI();
+        };
+
+        // 6. Aksi Reset / Hapus Semua Pilihan
+        document.getElementById("clearAllBtn").addEventListener("click", () => {
+            if (confirm("Hapus semua daftar pilihan di roda?")) {
+                options = [];
+                updateOptionsUI();
+            }
+        });
+
+        // Tampilkan roda pertama kali saat web dibuka
+        updateOptionsUI();
+    </script>
+</body>
+</html>
